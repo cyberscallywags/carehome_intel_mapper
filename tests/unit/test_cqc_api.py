@@ -10,7 +10,7 @@ from test_cqc_models import LOCATION
 from app.api.main import app
 from app.carehomes import ingest, routes
 from app.carehomes.cqc_api import KEY_HEADER, CqcApi, CqcApiError
-from app.carehomes.store import read_snapshot
+from app.carehomes.store import MemoryCareHomeStore, read_snapshot, sample_snapshot
 from app.config import Settings
 from app.meta import get_meta
 
@@ -118,6 +118,77 @@ async def test_ingest_from_the_api(cqc):
     )
     with pytest.raises(ingest.IngestError, match="Set CQC_API_KEY"):
         await ingest.from_api(Settings(cqc_api_key=None))
+
+
+async def test_api_start_reads_cqc_when_there_is_a_key_and_no_data(cqc, tmp_path):
+    out = tmp_path / "data" / "carehomes.json"
+    config = settings().model_copy(update={"carehomes_file": out})
+    store = MemoryCareHomeStore()
+    await store.replace(sample_snapshot())
+    assert ingest.wants_api_load(config, await store.dataset())
+    assert not ingest.wants_api_load(Settings(cqc_api_key=None, carehomes_file=out), None)
+
+    dataset = await ingest.load_from_api(store, config, transport=httpx.MockTransport(cqc))
+    assert dataset is not None and (dataset.source, dataset.count) == ("cqc-api", 2)
+    assert [home.location_id for home in store.homes] == ["1-102", "1-101"]
+    assert read_snapshot(out).dataset.count == 2  # saved, so the next start loads the file
+    assert not ingest.wants_api_load(config, dataset)
+
+
+async def test_api_start_keeps_its_data_when_cqc_cannot_be_read(cqc, tmp_path):
+    config = Settings(
+        cqc_api_url=BASE, cqc_api_key=SecretStr("wrong"), carehomes_file=tmp_path / "c.json"
+    )
+    store = MemoryCareHomeStore()
+    await store.replace(sample_snapshot())
+    assert await ingest.load_from_api(store, config, transport=httpx.MockTransport(cqc)) is None
+    assert (await store.dataset()).source == "sample"
+
+
+async def test_one_record_cqc_cannot_serve_does_not_stop_the_import(cqc):
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/locations/1-102"):
+            return httpx.Response(500)
+        return cqc(request)
+
+    waits: list[float] = []
+    async with CqcApi(BASE, KEY, transport=httpx.MockTransport(flaky), sleep=_record(waits)) as api:
+        homes = await api.care_homes()
+    assert [home.location_id for home in homes] == ["1-101"]
+    assert len(waits) == 4  # the 500 was retried before the record was left out
+
+
+def _record(waits: list[float]):
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    return sleep
+
+
+async def test_check_proves_the_connection_with_two_requests(cqc):
+    said = await ingest.check_api(settings(), transport=httpx.MockTransport(cqc))
+    assert f"Connected to {BASE}: it lists 3 care homes." in said
+    assert "Read 1-101, Ty Example: Requires improvement" in said
+    assert len(cqc.requests) == 2
+    assert cqc.requests[0].url.params["perPage"] == "1"
+
+
+async def test_check_says_what_is_wrong_with_the_key(cqc):
+    with pytest.raises(ingest.IngestError, match="Set CQC_API_KEY"):
+        await ingest.check_api(Settings(cqc_api_key=None))
+    with pytest.raises(ingest.IngestError, match="refused the subscription key"):
+        await ingest.check_api(
+            Settings(cqc_api_url=BASE, cqc_api_key=SecretStr("wrong")),
+            transport=httpx.MockTransport(cqc),
+        )
+
+
+def test_check_command_writes_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(ingest, "get_settings", lambda: Settings(cqc_api_key=None))
+    out = tmp_path / "carehomes.json"
+    assert ingest.main(["--check", "--out", str(out)]) == 1
+    assert "Set CQC_API_KEY" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def directory_file(path) -> None:

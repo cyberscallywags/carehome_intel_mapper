@@ -14,6 +14,7 @@ The Sphinx edition of these docs: the same pages as the [portal](/), plus the
 
 project/overview
 project/care-home-data
+project/cqc-api-connection
 ```
 
 % The handbook's cards and toctrees are generated from HANDBOOK in scripts/sync_meta.py.

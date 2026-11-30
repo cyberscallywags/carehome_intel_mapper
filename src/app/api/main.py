@@ -3,6 +3,7 @@
 Endpoint docstrings become the OpenAPI descriptions, which feed both the live Swagger UI
 at /docs and the generated HTTP reference in the documentation site."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,6 +14,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from app import domain
 from app.agent import Deps, build_agent
 from app.api import auth
+from app.carehomes import ingest
 from app.carehomes import routes as carehomes
 from app.carehomes.routes import Store
 from app.carehomes.store import (
@@ -36,11 +38,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     homes: CareHomeStore = (
         Neo4jCareHomeStore(driver, settings.neo4j_database) if driver else MemoryCareHomeStore()
     )
-    await load_startup_data(homes, settings.carehomes_file)
+    current = await load_startup_data(homes, settings.carehomes_file)
+    # With a CQC key and no data yet, read CQC's API in the background: the API is up at once
+    # (serving the sample) and the map fills with the real homes when the read finishes.
+    importing = (
+        asyncio.create_task(ingest.load_from_api(homes, settings))
+        if ingest.wants_api_load(settings, current)
+        else None
+    )
     app.state.carehomes = homes
     app.state.driver = driver  # app.domain modules store their entities through it
     app.state.agent = build_agent(settings.llm_model)
     yield
+    if importing:
+        importing.cancel()
     if driver:
         await driver.close()
 

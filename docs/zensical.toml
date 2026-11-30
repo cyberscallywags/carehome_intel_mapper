@@ -32,6 +32,7 @@ nav = [
   { "Project" = [
     "project/overview.md",
     "project/care-home-data.md",
+    "project/cqc-api-connection.md",
   ] },
   # The Handbook tab is generated from HANDBOOK in scripts/sync_meta.py.
   # sync:handbook

@@ -1,6 +1,11 @@
 """CQC's location and provider records as models, and the care home built from a location."""
 
+import json
 from datetime import date
+from pathlib import Path
+
+import pytest
+from pydantic.alias_generators import to_camel
 
 from app.carehomes.cqc_models import (
     CqcLocation,
@@ -209,6 +214,59 @@ def test_care_home_from_a_location():
     ]
 
 
+def assessed(rating: str, on: str, status: str = "Current") -> dict:
+    return {
+        "assessmentPlanPublishedDateTime": f"{on} 09:00:00",
+        "ratings": {
+            "asgRatings": [
+                {
+                    "name": "Care Homes",
+                    "rating": rating,
+                    "status": status,
+                    "assessmentDate": on,
+                    "keyQuestionRatings": [
+                        {"name": "Safe", "rating": rating},
+                        {"name": "Caring", "rating": "No Approved Rating"},
+                    ],
+                }
+            ]
+        },
+    }
+
+
+def test_a_rating_from_the_newer_assessment_framework_is_used():
+    # Homes assessed since 2024 carry the rating under `assessment`, with no `currentRatings`.
+    record = {k: v for k, v in LOCATION.items() if k not in {"currentRatings", "lastInspection"}}
+    record["assessment"] = [
+        assessed("Good", "2024-04-04"),
+        assessed("Requires Improvement", "2025-08-15"),
+        assessed("Inadequate", "2026-01-01", status="Historic"),
+    ]
+    home = care_home_from(CqcLocation.model_validate(record))
+    assert home is not None
+    assert (home.rating, home.rating_safe, home.rating_caring) == (
+        "Requires improvement",
+        "Requires improvement",
+        "Not rated",
+    )
+    assert (home.rating_published, home.last_inspected) == (date(2025, 8, 15), date(2025, 8, 15))
+
+    # An older assessment does not displace a later rating, and a later one does.
+    older = care_home_from(
+        CqcLocation.model_validate(LOCATION | {"assessment": [assessed("Good", "2001-01-01")]})
+    )
+    assert (
+        older is not None
+        and older.rating == care_home_from(CqcLocation.model_validate(LOCATION)).rating
+    )
+    later = care_home_from(
+        CqcLocation.model_validate(
+            LOCATION | {"assessment": [assessed("Outstanding", "2099-01-01")]}
+        )
+    )
+    assert later is not None and later.rating == "Outstanding"
+
+
 def test_only_registered_care_homes_with_coordinates_become_care_homes():
     for change in (
         {"careHome": "N"},
@@ -279,3 +337,19 @@ def test_map_popup_carries_the_key_question_ratings():
     html = render_map([home])
     assert "[2, 1, 1, 1, 2]" in html  # Safe .. Well-led as rating numbers
     assert "'Safe', 'Effective', 'Caring', 'Responsive', 'Well-led'" in html
+
+
+# ---------------------------------------------------------------- CQC's published schemas
+# src/app/carehomes/schemas holds CQC's JSON schemas for the syndication API, as published.
+
+
+@pytest.mark.parametrize(
+    ("schema", "model"),
+    [("Syndication_Location_Id.json", CqcLocation), ("Syndication_Provider_Id.json", CqcProvider)],
+)
+def test_the_models_read_every_property_cqc_schemas_name(schema, model):
+    path = Path(__file__).parents[2] / "src/app/carehomes/schemas" / schema
+    properties = set(json.loads(path.read_text())["properties"])
+    read = {field.alias or to_camel(name) for name, field in model.model_fields.items()}
+    assert properties - read == set(), f"{model.__name__} does not read these"
+    assert read - properties == set(), f"{schema} does not name these"
