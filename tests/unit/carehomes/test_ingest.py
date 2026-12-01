@@ -19,6 +19,7 @@ async def test_ingest_from_the_api(cqc):
         BASE,
         2,
     )
+    assert [(p.provider_id, p.name) for p in snapshot.providers] == [("1-9", "Example Care Ltd")]
     with pytest.raises(ingest.IngestError, match="Set CQC_API_KEY"):
         await ingest.from_api(Settings(cqc_api_key=None))
 
@@ -34,7 +35,9 @@ async def test_api_start_reads_cqc_when_there_is_a_key_and_no_data(cqc, tmp_path
     dataset = await ingest.load_from_api(store, config, transport=httpx.MockTransport(cqc))
     assert dataset is not None and (dataset.source, dataset.count) == ("cqc-api", 2)
     assert [home.location_id for home in store.homes] == ["1-102", "1-101"]
-    assert read_snapshot(out).dataset.count == 2  # saved, so the next start loads the file
+    assert (await store.provider("1-9")).care_homes == 2
+    saved = read_snapshot(out)  # saved, so the next start loads the file
+    assert (saved.dataset.count, len(saved.providers)) == (2, 1)
     assert not ingest.wants_api_load(config, dataset)
 
 
@@ -84,6 +87,7 @@ def test_ingest_command_writes_the_snapshot_from_a_spreadsheet(tmp_path, capsys)
     assert (snapshot.dataset.source, str(snapshot.dataset.as_of)) == ("cqc-directory", "2026-11-02")
     printed = capsys.readouterr().out
     assert "2 locations, 1 of them care homes" in printed
+    assert "Wrote 1 care homes, run by 1 providers" in printed
     assert "Requires improvement 1" in printed and "Open Government Licence" in printed
 
 

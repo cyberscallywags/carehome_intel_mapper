@@ -1,9 +1,11 @@
 """Where the API keeps care homes and how it searches them: Neo4j (the default), or a list in
-memory with `STORAGE=memory`. Both answer the same three-part search:
+memory with `STORAGE=memory`. Each home is linked to the provider that owns and runs it
+(`(:Provider)-[:RUNS]->(:CareHome)` in Neo4j). Both answer the same search:
 
 - `name`: every word must appear in the home's name.
 - `location`: every word must appear in its address, town, county, local authority or region.
 - `postcode`: the home's postcode must start with it, spaces ignored (`SA73`, `sa73 2`).
+- `provider`: the home must be run by the provider with this CQC provider id.
 
 The snapshot written by `uv run task ingest` (settings.carehomes_file) is loaded when the API
 starts; until one exists the bundled, made-up sample is served so the map is never empty.
@@ -21,7 +23,7 @@ from typing import Any, Protocol
 from neo4j import AsyncDriver
 from pydantic import BaseModel
 
-from app.models import CareHome, CareHomeDataset, Rating
+from app.models import CareHome, CareHomeDataset, Provider, Rating
 
 log = logging.getLogger(__name__)
 BATCH = 1000
@@ -35,6 +37,7 @@ class Query:
     location: tuple[str, ...] = ()
     postcode: str = ""
     ratings: tuple[Rating, ...] = ()
+    provider: str = ""
 
     @classmethod
     def of(
@@ -43,12 +46,14 @@ class Query:
         location: str = "",
         postcode: str = "",
         ratings: list[Rating] | tuple[Rating, ...] = (),
+        provider: str = "",
     ) -> Query:
         return cls(
             name=tuple(name.lower().split()),
             location=tuple(location.lower().split()),
             postcode=postcode_key(postcode),
             ratings=tuple(dict.fromkeys(ratings)),
+            provider=provider.strip(),
         )
 
 
@@ -71,6 +76,26 @@ class Snapshot(BaseModel):
 
     dataset: CareHomeDataset
     homes: list[CareHome]
+    # The provider records read from CQC's API; `owners` fills in the ones not held here.
+    providers: list[Provider] = []
+
+
+def owners(snapshot: Snapshot) -> list[Provider]:
+    """The provider behind every home in the snapshot, each with the number of homes it runs.
+    A provider the snapshot holds no record for (the spreadsheet has none, nor has a snapshot
+    written before providers were kept) is made from the id and name on its homes."""
+    known = {provider.provider_id: provider for provider in snapshot.providers}
+    found: dict[str, Provider] = {}
+    for home in snapshot.homes:
+        if not home.provider_id:
+            continue
+        if (owner := found.get(home.provider_id)) is None:
+            record = known.get(home.provider_id) or Provider(
+                provider_id=home.provider_id, name=home.provider_name
+            )
+            owner = found[home.provider_id] = record.model_copy(update={"care_homes": 0})
+        owner.care_homes += 1
+    return sorted(found.values(), key=lambda p: (p.name.lower(), p.provider_id))
 
 
 def read_snapshot(path: Path) -> Snapshot:
@@ -100,6 +125,7 @@ class CareHomeStore(Protocol):
         self, query: Query, limit: int | None = None, offset: int = 0
     ) -> tuple[int, list[CareHome]]: ...
     async def get(self, location_id: str) -> CareHome | None: ...
+    async def provider(self, provider_id: str) -> Provider | None: ...
 
 
 @dataclass
@@ -109,6 +135,7 @@ class MemoryCareHomeStore:
     homes: list[CareHome] = field(default_factory=list)
     info: CareHomeDataset | None = None
     keys: dict[str, dict[str, str]] = field(default_factory=dict)
+    providers: dict[str, Provider] = field(default_factory=dict)
 
     async def ping(self) -> bool:
         return True
@@ -116,7 +143,10 @@ class MemoryCareHomeStore:
     async def replace(self, snapshot: Snapshot) -> None:
         self.homes = sorted(snapshot.homes, key=lambda home: (home.name.lower(), home.location_id))
         self.keys = {home.location_id: search_keys(home) for home in self.homes}
-        self.info = snapshot.dataset.model_copy(update={"count": len(self.homes)})
+        self.providers = {provider.provider_id: provider for provider in owners(snapshot)}
+        self.info = snapshot.dataset.model_copy(
+            update={"count": len(self.homes), "providers": len(self.providers)}
+        )
 
     async def dataset(self) -> CareHomeDataset | None:
         return self.info
@@ -128,6 +158,7 @@ class MemoryCareHomeStore:
             and all(word in keys["location_key"] for word in query.location)
             and keys["postcode_key"].startswith(query.postcode)
             and (not query.ratings or home.rating in query.ratings)
+            and (not query.provider or home.provider_id == query.provider)
         )
 
     async def search(
@@ -140,18 +171,23 @@ class MemoryCareHomeStore:
     async def get(self, location_id: str) -> CareHome | None:
         return next((home for home in self.homes if home.location_id == location_id), None)
 
+    async def provider(self, provider_id: str) -> Provider | None:
+        return self.providers.get(provider_id)
+
 
 WHERE = """
 WHERE all(word IN $name WHERE c.name_key CONTAINS word)
   AND all(word IN $location WHERE c.location_key CONTAINS word)
   AND c.postcode_key STARTS WITH $postcode
   AND (size($ratings) = 0 OR c.rating IN $ratings)
+  AND ($provider = '' OR EXISTS { (:Provider {provider_id: $provider})-[:RUNS]->(c) })
 """
 
 
 class Neo4jCareHomeStore:
-    """Care homes as `(:CareHome)` nodes, keyed by `location_id`, with one
-    `(:CareHomeDataset)` node saying where they came from."""
+    """Care homes as `(:CareHome)` nodes, keyed by `location_id`, each linked from the
+    `(:Provider)` that owns it by a `RUNS` relationship, with one `(:CareHomeDataset)` node
+    saying where they came from."""
 
     def __init__(self, driver: AsyncDriver, database: str = "neo4j") -> None:
         self.driver = driver
@@ -170,23 +206,45 @@ class Neo4jCareHomeStore:
         return records
 
     async def replace(self, snapshot: Snapshot) -> None:
-        dataset = snapshot.dataset.model_copy(update={"count": len(snapshot.homes)})
+        providers = owners(snapshot)
+        dataset = snapshot.dataset.model_copy(
+            update={"count": len(snapshot.homes), "providers": len(providers)}
+        )
         stamp = dataset.loaded_at.isoformat()
         await self.run(
             "CREATE CONSTRAINT care_home_id IF NOT EXISTS "
             "FOR (c:CareHome) REQUIRE c.location_id IS UNIQUE"
         )
+        await self.run(
+            "CREATE CONSTRAINT provider_id IF NOT EXISTS "
+            "FOR (p:Provider) REQUIRE p.provider_id IS UNIQUE"
+        )
+        # Providers first, so each home can be linked to its owner as it is written.
+        owned = [{**p.model_dump(mode="json"), "loaded": stamp} for p in providers]
+        for start in range(0, len(owned), BATCH):
+            await self.run(
+                "UNWIND $rows AS row MERGE (p:Provider {provider_id: row.provider_id}) SET p = row",
+                rows=owned[start : start + BATCH],
+            )
         rows = [
             {**home.model_dump(mode="json"), **search_keys(home), "loaded": stamp}
             for home in snapshot.homes
         ]
         for start in range(0, len(rows), BATCH):
             await self.run(
-                "UNWIND $rows AS row MERGE (c:CareHome {location_id: row.location_id}) SET c = row",
+                "UNWIND $rows AS row MERGE (c:CareHome {location_id: row.location_id}) SET c = row "
+                "WITH c, row MATCH (p:Provider {provider_id: row.provider_id}) "
+                "MERGE (p)-[:RUNS]->(c)",
                 rows=rows[start : start + BATCH],
             )
-        # Homes that have left the register since the last load.
+        # Homes that have changed hands, then homes and providers that have left the register,
+        # since the last load.
+        await self.run(
+            "MATCH (p:Provider)-[r:RUNS]->(c:CareHome) WHERE p.provider_id <> c.provider_id "
+            "DELETE r"
+        )
         await self.run("MATCH (c:CareHome) WHERE c.loaded <> $stamp DETACH DELETE c", stamp=stamp)
+        await self.run("MATCH (p:Provider) WHERE p.loaded <> $stamp DETACH DELETE p", stamp=stamp)
         await self.run(
             "MERGE (d:CareHomeDataset {id: 'current'}) SET d += $props",
             props=dataset.model_dump(mode="json"),
@@ -204,6 +262,7 @@ class Neo4jCareHomeStore:
             "location": list(query.location),
             "postcode": query.postcode,
             "ratings": list(query.ratings),
+            "provider": query.provider,
         }
         total = (await self.run(f"MATCH (c:CareHome) {WHERE} RETURN count(c) AS total", **params))[
             0
@@ -224,6 +283,12 @@ class Neo4jCareHomeStore:
         )
         return CareHome.model_validate(dict(records[0]["c"])) if records else None
 
+    async def provider(self, provider_id: str) -> Provider | None:
+        records = await self.run(
+            "MATCH (p:Provider {provider_id: $provider_id}) RETURN p", provider_id=provider_id
+        )
+        return Provider.model_validate(dict(records[0]["p"])) if records else None
+
 
 async def load_startup_data(store: CareHomeStore, path: Path) -> CareHomeDataset | None:
     """Bring the store up to date when the API starts: load the snapshot at `path` if it differs
@@ -239,6 +304,8 @@ async def load_startup_data(store: CareHomeStore, path: Path) -> CareHomeDataset
                 or (current.source, current.name, current.loaded_at)
                 != (wanted.source, wanted.name, wanted.loaded_at)
                 or current.count != len(snapshot.homes)
+                # A store filled before homes were linked to their providers has none.
+                or current.providers != len(owners(snapshot))
             ):
                 await store.replace(snapshot)
                 log.info("loaded %d care homes from %s", len(snapshot.homes), path)

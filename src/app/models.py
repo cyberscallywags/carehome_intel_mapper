@@ -96,6 +96,37 @@ class CareHome(BaseModel):
         return f"https://www.cqc.org.uk/location/{self.location_id}"
 
 
+class Provider(BaseModel):
+    """Who owns and runs care homes: the organisation, partnership or person registered with
+    CQC as their provider. Built from CQC's provider record; the monthly spreadsheet carries
+    only the id and name, so the rest stays empty until the data is read from the API."""
+
+    provider_id: str = Field(description="CQC provider id.", examples=["1-102642938"])
+    name: str = ""
+    also_known_as: str = ""
+    brand_name: str = Field("", description="The group the provider trades under, if any.")
+    kind: str = Field("", description="CQC's provider type, e.g. `Social Care Org`.")
+    ownership_type: str = Field(
+        "", description="`Organisation`, `Individual`, `Partnership` and so on."
+    )
+    companies_house_number: str = ""
+    charity_number: str = ""
+    address: str = Field("", description="Street address, on one line.")
+    town: str = ""
+    county: str = ""
+    postcode: str = ""
+    region: str = ""
+    phone: str = ""
+    website: str = ""
+    registered: date | None = Field(None, description="When the provider was registered with CQC.")
+    care_homes: int = Field(0, ge=0, description="How many of the care homes held it runs.")
+
+    @property
+    def cqc_url(self) -> str:
+        """The provider's page on the CQC website."""
+        return f"https://www.cqc.org.uk/provider/{self.provider_id}"
+
+
 class CareHomeDataset(BaseModel):
     """Where the care home records being served came from."""
 
@@ -106,6 +137,7 @@ class CareHomeDataset(BaseModel):
     as_of: date | None = Field(None, description="Date CQC published the data, when known.")
     loaded_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     count: int = 0
+    providers: int = Field(0, description="How many providers run those homes.")
 
 
 class CareHomePage(BaseModel):

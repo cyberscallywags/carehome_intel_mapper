@@ -5,7 +5,7 @@ store for them, and the map both frontends show.
 - `cqc_api`: read the same records from CQC's syndication API (needs a subscription key).
 - `ingest`: the command behind `uv run task ingest`, which writes the snapshot the API loads.
 - `store`: where the API keeps them (Neo4j, or memory with `STORAGE=memory`) and how it searches.
-- `mapview`: the Folium map. `routes`: the API's `/carehomes` endpoints.
+- `mapview`: the Folium map. `routes`: the API's `/carehomes` and `/providers` endpoints.
 
 CQC's data is published under the Open Government Licence v3.0."""
 

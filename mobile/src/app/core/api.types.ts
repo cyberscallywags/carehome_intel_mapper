@@ -62,6 +62,34 @@ export interface CareHome {
   provider_name: string;
 }
 
+/** Who owns and runs care homes: the organisation, partnership or person registered with CQC as their provider. Built from CQC's provider record; the monthly spreadsheet carries only the id and name, so the rest stays empty until the data is read from the API. */
+export interface Provider {
+  /** CQC provider id. */
+  provider_id: string;
+  name: string;
+  also_known_as: string;
+  /** The group the provider trades under, if any. */
+  brand_name: string;
+  /** CQC's provider type, e.g. `Social Care Org`. */
+  kind: string;
+  /** `Organisation`, `Individual`, `Partnership` and so on. */
+  ownership_type: string;
+  companies_house_number: string;
+  charity_number: string;
+  /** Street address, on one line. */
+  address: string;
+  town: string;
+  county: string;
+  postcode: string;
+  region: string;
+  phone: string;
+  website: string;
+  /** When the provider was registered with CQC. */
+  registered?: string | null;
+  /** How many of the care homes held it runs. */
+  care_homes: number;
+}
+
 /** Where the care home records being served came from. */
 export interface CareHomeDataset {
   /** `sample` is made-up demonstration data, never real homes. */
@@ -72,6 +100,8 @@ export interface CareHomeDataset {
   as_of?: string | null;
   loaded_at: string;
   count: number;
+  /** How many providers run those homes. */
+  providers: number;
 }
 
 /** What `GET /carehomes` returns: the homes matching a search, and how many there are in all. */

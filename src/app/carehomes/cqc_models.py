@@ -15,7 +15,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from app.models import KEY_QUESTIONS, CareHome, Rating
+from app.models import KEY_QUESTIONS, CareHome, Provider, Rating
 
 RATINGS: dict[str, Rating] = {
     "outstanding": "Outstanding",
@@ -430,6 +430,35 @@ def assessed_rating(
     return group, published.date() if published else None
 
 
+def one_line(*parts: str | None) -> str:
+    return ", ".join(part.strip() for part in parts if part and part.strip())
+
+
+def provider_from(provider: CqcProvider) -> Provider | None:
+    """The app's provider (a care home's owner) for a CQC provider record, or None when the
+    record has no id to link homes by."""
+    if not provider.provider_id:
+        return None
+    return Provider(
+        provider_id=provider.provider_id,
+        name=provider.name,
+        also_known_as=provider.also_known_as or "",
+        brand_name=provider.brand_name or "",
+        kind=provider.type or "",
+        ownership_type=provider.ownership_type or "",
+        companies_house_number=provider.companies_house_number or "",
+        charity_number=provider.charity_number or "",
+        address=one_line(provider.postal_address_line1, provider.postal_address_line2),
+        town=provider.postal_address_town_city or "",
+        county=provider.postal_address_county or "",
+        postcode=(provider.postal_code or "").upper(),
+        region=provider.region or "",
+        phone=provider.main_phone_number or "",
+        website=to_website(provider.website),
+        registered=provider.registration_date,
+    )
+
+
 def care_home_from(location: CqcLocation, provider_name: str = "") -> CareHome | None:
     """The app's care home for a CQC location, or None when the location is not a registered
     care home or CQC holds no coordinates for it (so it cannot be put on the map)."""
@@ -457,13 +486,12 @@ def care_home_from(location: CqcLocation, provider_name: str = "") -> CareHome |
         (c for c in location.inspection_categories if (c.primary or "").lower() == "true"),
         next(iter(location.inspection_categories), None),
     )
-    address = (location.postal_address_line1, location.postal_address_line2)
     return CareHome(
         location_id=location.location_id,
         name=location.name,
         also_known_as=location.also_known_as or "",
         brand_name=location.brand_name or "",
-        address=", ".join(part.strip() for part in address if part and part.strip()),
+        address=one_line(location.postal_address_line1, location.postal_address_line2),
         town=location.postal_address_town_city or "",
         county=location.postal_address_county or "",
         postcode=(location.postal_code or "").upper(),

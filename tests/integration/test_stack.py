@@ -165,6 +165,25 @@ def test_care_homes_are_stored_in_neo4j_and_searchable():
     assert httpx.get(f"{API}/carehomes", params={"name": "zzzz-no-such-home"}).json()["total"] == 0
 
 
+def test_care_homes_are_linked_to_the_provider_that_runs_them():
+    """Each home with a provider id hangs off its `(:Provider)` by a `RUNS` relationship, and
+    the API follows it both ways."""
+    home = httpx.get(f"{API}/carehomes", params={"limit": 1}, timeout=30).json()["items"][0]
+    provider = httpx.get(f"{API}/providers/{home['provider_id']}", timeout=30).json()
+    assert provider["name"] == home["provider_name"]
+    run = httpx.get(
+        f"{API}/providers/{home['provider_id']}/carehomes", params={"limit": 500}, timeout=30
+    ).json()
+    assert run["total"] == provider["care_homes"]
+    assert home["location_id"] in [h["location_id"] for h in run["items"]]
+    with GraphDatabase.driver(NEO4J_URI, auth=("neo4j", NEO4J_PASSWORD)) as driver:
+        records, _, _ = driver.execute_query(
+            "MATCH (:Provider {provider_id: $id})-[:RUNS]->(c:CareHome) RETURN count(c) AS n",
+            id=home["provider_id"],
+        )
+    assert records[0]["n"] == provider["care_homes"]
+
+
 @pytest.mark.parametrize("base", ["UI", "MOBILE"])
 def test_both_frontends_serve_the_care_home_map(base):
     """The web UI passes the API's map on at /map/frame; the mobile image proxies it at /api."""

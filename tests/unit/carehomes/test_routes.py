@@ -45,6 +45,20 @@ async def test_api_map_is_html_for_the_search(client):
     assert "Harbour View" not in r.text
 
 
+async def test_api_provider_and_the_homes_it_runs(client):
+    home = (await client.get("/carehomes/SAMPLE-001")).json()
+    r = await client.get(f"/providers/{home['provider_id']}")
+    assert r.status_code == 200
+    assert (r.json()["name"], r.json()["care_homes"]) == ("Sample Care Provider (made up)", 14)
+    r = await client.get(f"/providers/{home['provider_id']}/carehomes", params={"limit": 2})
+    assert (r.json()["total"], len(r.json()["items"])) == (14, 2)
+    r = await client.get("/carehomes", params={"provider": "SAMPLE", "location": "london"})
+    assert r.json()["total"] == 2
+    assert (await client.get("/carehomes", params={"provider": "none"})).json()["total"] == 0
+    assert (await client.get("/providers/none")).status_code == 404
+    assert (await client.get("/providers/none/carehomes")).status_code == 404
+
+
 # ---------------------------------------------------------------- CQC's live record
 
 
@@ -71,6 +85,16 @@ async def test_live_cqc_record(api_client):
     assert body["historic_ratings"][0]["overall"]["rating"] == "Good"
     assert (await api_client.get("/carehomes/1-999/cqc")).status_code == 404
     assert (await api_client.get("/carehomes/bad id!/cqc")).status_code == 422
+
+
+async def test_live_cqc_provider_record(api_client):
+    r = await api_client.get("/providers/1-9/cqc")
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["name"], body["ownership_type"]) == ("Example Care Ltd", "Organisation")
+    assert body["location_ids"] == ["1-101", "1-102", "1-103"]
+    assert (await api_client.get("/providers/1-999/cqc")).status_code == 404
+    assert (await api_client.get("/providers/bad id!/cqc")).status_code == 422
 
 
 async def test_live_cqc_record_needs_a_key_on_the_server(monkeypatch):

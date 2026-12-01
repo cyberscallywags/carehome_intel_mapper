@@ -72,6 +72,7 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=2000)  # the full map is a few megabytes
 app.include_router(auth.router)
 app.include_router(carehomes.router)
+app.include_router(carehomes.providers)
 for module in domain.modules():  # entities added with `uv run task new_entity`
     app.include_router(module.router)
 

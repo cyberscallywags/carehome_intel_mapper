@@ -6,13 +6,14 @@ from pathlib import Path
 
 import pytest
 from pydantic.alias_generators import to_camel
-from support.cqc import LOCATION
+from support.cqc import LOCATION, PROVIDER
 
 from app.carehomes.cqc_models import (
     CqcLocation,
     CqcProvider,
     LocationPage,
     care_home_from,
+    provider_from,
     to_date,
 )
 
@@ -182,6 +183,31 @@ def test_provider_reads_cqcs_shape():
     assert provider.location_ids == ["1-101", "1-102"]
     assert provider.regulated_activities[0].nominated_individual.person_family_name == "Person"
     assert provider.reports[0].inspection_locations[0].location_id == "1-101"
+
+
+def test_provider_from_a_cqc_provider():
+    provider = provider_from(CqcProvider.model_validate(PROVIDER))
+    assert provider.model_dump() == {
+        "provider_id": "1-9",
+        "name": "Example Care Ltd",
+        "also_known_as": "",
+        "brand_name": "BRAND Example Care",
+        "kind": "Social Care Org",
+        "ownership_type": "Organisation",
+        "companies_house_number": "01234567",
+        "charity_number": "",
+        "address": "2 Head Office Road",
+        "town": "Bristol",
+        "county": "",
+        "postcode": "BS2 8ZZ",
+        "region": "South West",
+        "phone": "01234000000",
+        "website": "https://www.example.org",
+        "registered": date(2010, 10, 1),
+        "care_homes": 0,
+    }
+    assert provider.cqc_url == "https://www.cqc.org.uk/provider/1-9"
+    assert provider_from(CqcProvider.model_validate({"name": "No id"})) is None
 
 
 def test_location_list_page():

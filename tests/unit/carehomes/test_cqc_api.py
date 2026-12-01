@@ -10,12 +10,15 @@ from app.carehomes.cqc_api import CqcApi, CqcApiError
 async def test_reads_every_care_home_with_who_runs_it(cqc):
     stages = []
     async with cqc_client(cqc, partner_code="ScallywagsTest") as api:
-        homes = await api.care_homes(progress=lambda *step: stages.append(step))
+        homes, providers = await api.care_homes(progress=lambda *step: stages.append(step))
     assert [(h.location_id, h.name, h.provider_name) for h in homes] == [
         ("1-101", "Ty Example", "Example Care Ltd"),
         ("1-102", "Ail Example", "Example Care Ltd"),
     ]
     assert homes[0].rating_well_led == "Requires improvement"
+    assert [(p.provider_id, p.ownership_type, p.companies_house_number) for p in providers] == [
+        ("1-9", "Organisation", "01234567")
+    ]
     paths = [r.url.path.removeprefix("/public/v1") for r in cqc.requests]
     assert paths.count("/locations") == 2 and paths.count("/providers/1-9") == 1
     assert all(r.url.params["partnerCode"] == "ScallywagsTest" for r in cqc.requests)
@@ -48,7 +51,7 @@ async def test_one_record_cqc_cannot_serve_does_not_stop_the_import(cqc):
 
     waits: list[float] = []
     async with CqcApi(BASE, KEY, transport=httpx.MockTransport(flaky), sleep=_record(waits)) as api:
-        homes = await api.care_homes()
+        homes, _ = await api.care_homes()
     assert [home.location_id for home in homes] == ["1-101"]
     assert len(waits) == 4  # the 500 was retried before the record was left out
 
@@ -58,3 +61,11 @@ def _record(waits: list[float]):
         waits.append(seconds)
 
     return sleep
+
+
+async def test_without_the_provider_requests_homes_keep_only_the_providers_id(cqc):
+    async with cqc_client(cqc) as api:
+        homes, providers = await api.care_homes(provider_names=False)
+    assert providers == []
+    assert {(h.provider_id, h.provider_name) for h in homes} == {("1-9", "")}
+    assert not any("/providers/" in r.url.path for r in cqc.requests)

@@ -51,7 +51,7 @@ class FakeCqc:
             found = self.locations.get(path.rsplit("/", 1)[-1])
             return httpx.Response(200, json=found) if found else httpx.Response(404, json={})
         if path == "/providers/1-9":
-            return httpx.Response(200, json={"providerId": "1-9", "name": "Example Care Ltd"})
+            return httpx.Response(200, json=PROVIDER)
         return httpx.Response(404, json={})
 
 
@@ -195,6 +195,28 @@ LOCATION = {
         }
     ],
     "somethingCqcAddsLater": {"ignored": True},
+}
+
+
+# The provider that runs it, in the shape of CQC's Syndication_Provider_Id.json schema.
+PROVIDER = {
+    "providerId": "1-9",
+    "locationIds": ["1-101", "1-102", "1-103"],
+    "organisationType": "Provider",
+    "ownershipType": "Organisation",
+    "type": "Social Care Org",
+    "name": "Example Care Ltd",
+    "brandName": "BRAND Example Care",
+    "companiesHouseNumber": "01234567",
+    "charityNumber": "",
+    "registrationStatus": "Registered",
+    "registrationDate": "2010-10-01",
+    "website": "www.example.org",
+    "postalAddressLine1": "2 Head Office Road",
+    "postalAddressTownCity": "Bristol",
+    "region": "South West",
+    "postalCode": "bs2 8zz",
+    "mainPhoneNumber": "01234000000",
 }
 
 

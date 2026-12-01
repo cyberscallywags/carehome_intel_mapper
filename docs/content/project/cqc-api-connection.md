@@ -13,6 +13,7 @@ This page is the list of steps to finish the connection, and how to tell it work
 | The connection test | `uv run task ingest --check` |
 | The full import | `uv run task ingest --api` |
 | The live record for one home | `GET /carehomes/{location_id}/cqc` |
+| The provider that owns each home, and the live record for one | `GET /providers/{provider_id}`, `GET /providers/{provider_id}/cqc` |
 | Settings | `CQC_API_KEY`, `CQC_API_URL`, `CQC_PARTNER_CODE` |
 
 ## Steps to complete it

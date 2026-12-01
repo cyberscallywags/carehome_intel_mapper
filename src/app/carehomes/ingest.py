@@ -7,9 +7,9 @@
 
 The spreadsheet is CQC's "care directory with filters", linked from
 https://www.cqc.org.uk/about-us/transparency/using-cqc-data and updated monthly. The API is
-updated daily and adds the five key-question ratings and the last inspection date, at one
-request per home. Either way the result is `data/carehomes.json` (CAREHOMES_FILE); restart
-the API to load it.
+updated daily and adds the five key-question ratings, the last inspection date and the record
+of the provider that owns each home, at one request per home and one per provider. Either way
+the result is `data/carehomes.json` (CAREHOMES_FILE); restart the API to load it.
 """
 
 import argparse
@@ -26,7 +26,7 @@ from app.carehomes import ATTRIBUTION
 from app.carehomes.cqc_api import CqcApi, CqcApiError
 from app.carehomes.cqc_models import care_home_from
 from app.carehomes.directory import Report, file_date, read_directory
-from app.carehomes.store import CareHomeStore, Snapshot, write_snapshot
+from app.carehomes.store import CareHomeStore, Snapshot, owners, write_snapshot
 from app.config import Settings, get_settings
 from app.meta import get_meta
 from app.models import RATINGS, CareHome, CareHomeDataset
@@ -145,13 +145,15 @@ async def from_api(
             settings.cqc_partner_code,
             transport=transport,
         ) as api:
-            homes = await api.care_homes(provider_names=provider_names, progress=progress)
+            homes, providers = await api.care_homes(
+                provider_names=provider_names, progress=progress
+            )
     except CqcApiError as exc:
         raise IngestError(str(exc)) from exc
     except httpx.HTTPError as exc:
         raise IngestError(f"The CQC API request failed: {exc}") from exc
     dataset = CareHomeDataset(source="cqc-api", name=settings.cqc_api_url, count=len(homes))
-    return Snapshot(dataset=dataset, homes=homes)
+    return Snapshot(dataset=dataset, homes=homes, providers=providers)
 
 
 def wants_api_load(settings: Settings, current: CareHomeDataset | None) -> bool:
@@ -213,7 +215,8 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--no-provider-names",
         action="store_true",
-        help="with --api: skip the extra request per provider for its name",
+        help="with --api: skip the extra request per provider for its record; homes keep the "
+        "provider's id but not its name",
     )
     parser.add_argument("--out", type=Path, help="snapshot to write (default: CAREHOMES_FILE)")
     return parser.parse_args(argv)
@@ -243,7 +246,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ingest: {exc}", file=sys.stderr)
         return 1
     write_snapshot(out, snapshot)
-    print(f"Wrote {len(snapshot.homes):,} care homes to {out}")
+    print(
+        f"Wrote {len(snapshot.homes):,} care homes, run by {len(owners(snapshot)):,} providers, "
+        f"to {out}"
+    )
     print(f"  {summary(snapshot.homes)}")
     print(f"  {ATTRIBUTION}")
     print("Restart the API to load them.")

@@ -4,6 +4,7 @@ CQC's guide: register on the API portal, request a subscription key, and send it
 request as the `Ocp-Apim-Subscription-Key` header; without a valid key the API answers 401.
 `GET /locations?careHome=Y` pages through location ids, and `GET /locations/{id}` returns one
 location (app.carehomes.cqc_models.CqcLocation), which `care_home_from` maps onto our model.
+`GET /providers/{id}` returns who owns and runs it (CqcProvider, mapped by `provider_from`).
 The list has no coordinates or ratings, so a full import is one request per home; the
 spreadsheet (app.carehomes.directory) is the quicker route for everything at once.
 """
@@ -21,8 +22,9 @@ from app.carehomes.cqc_models import (
     CqcProvider,
     LocationPage,
     care_home_from,
+    provider_from,
 )
-from app.models import CareHome
+from app.models import CareHome, Provider
 
 log = logging.getLogger(__name__)
 
@@ -111,10 +113,11 @@ class CqcApi:
         concurrency: int = 8,
         provider_names: bool = True,
         progress: Callable[[str, int, int], None] | None = None,
-    ) -> list[CareHome]:
-        """Every registered care home with coordinates: one request each, `concurrency` at a
-        time, then (unless `provider_names` is off) one per provider for the name of who runs
-        each home, which the location record does not carry. A record CQC still fails to
+    ) -> tuple[list[CareHome], list[Provider]]:
+        """Every registered care home with coordinates, and the providers that own them: one
+        request per home, `concurrency` at a time, then (unless `provider_names` is off) one
+        per provider for its record, since the location carries only its id. Each home gets
+        its provider's name and the same `provider_id` links the two. A record CQC still fails to
         serve after the retries, or serves in a shape we cannot read, is left out with a
         warning: one bad record must not cost the other thirty thousand."""
         gate = asyncio.Semaphore(concurrency)
@@ -140,13 +143,14 @@ class CqcApi:
 
         ids = [location_id async for location_id in self.care_home_ids()]
         locations = await each("care homes", ids, self.location)
-        names: dict[str, str] = {}
+        providers: list[Provider] = []
         if provider_names:
             # Only for the locations that will be kept: about half the list has left the register.
             wanted = sorted(
                 {loc.provider_id for loc in locations if loc.provider_id and care_home_from(loc)}
             )
-            providers = await each("providers", wanted, self.provider)
-            names = {p.provider_id: p.name for p in providers}
+            records = await each("providers", wanted, self.provider)
+            providers = [p for p in map(provider_from, records) if p is not None]
+        names = {p.provider_id: p.name for p in providers}
         homes = (care_home_from(loc, names.get(loc.provider_id, "")) for loc in locations)
-        return [home for home in homes if home is not None]
+        return [home for home in homes if home is not None], providers
