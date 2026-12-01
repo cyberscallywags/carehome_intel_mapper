@@ -369,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root
     files = {
         Path(f"src/app/domain/{n['snake_plural']}.py"): MODULE.format(**n),
-        Path(f"tests/unit/test_{n['snake_plural']}.py"): TESTS.format(**n),
+        Path(f"tests/unit/domain/test_{n['snake_plural']}.py"): TESTS.format(**n),
         Path(f"mobile/src/app/pages/{n['kebab_plural']}/{n['kebab_plural']}.page.ts"): (
             PAGE_TS.format(**n)
         ),

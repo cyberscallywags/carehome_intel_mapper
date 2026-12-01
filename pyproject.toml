@@ -122,6 +122,7 @@ prod_down = { cmd = "{compose_prod} down", help = "Stop production stack (keeps 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]  # for `from support... import` (tests/support)
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"

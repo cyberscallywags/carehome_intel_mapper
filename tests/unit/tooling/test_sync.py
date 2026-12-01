@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 _spec = importlib.util.spec_from_file_location("sync_meta", ROOT / "scripts/sync_meta.py")
 sync_meta = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sync_meta)

@@ -1,110 +1,12 @@
 """Reading CQC's care directory spreadsheet (app.carehomes.ods, app.carehomes.directory)."""
 
-import zipfile
 from datetime import date
 
 import pytest
+from support.cqc import HEADINGS, cell, directory_row, write_ods
 
 from app.carehomes import directory
 from app.carehomes.ods import read_sheets
-
-HEADINGS = [
-    "Location ID",
-    "Location HSCA start date",
-    "Care home?",
-    "Location Name",
-    "Location Telephone Number",
-    "Location Web Address",
-    "Care homes beds",
-    "Location Latest Overall Rating",
-    "Publication Date",
-    "Location Region",
-    "Location Local Authority",
-    "Location Street Address",
-    "Location Address Line 2",
-    "Location City",
-    "Location County",
-    "Location Postal Code",
-    "Location Latitude",
-    "Location Longitude",
-    "Provider ID",
-    "Provider Name",
-    "Service type - Care home service with nursing",
-    "Service type - Care home service without nursing",
-    "Service user band - Dementia",
-    "Service user band - Younger Adults",
-    "Regulated activity - Accommodation for persons who require nursing or personal care",
-    "Location Primary Inspection Category",
-    "Location Parliamentary Constituency",
-    "Brand Name",
-]
-
-
-def directory_row(**changes: str) -> list[str]:
-    row = {
-        "Location ID": "1-101",
-        "Location HSCA start date": "2011-01-17",
-        "Care home?": "Y",
-        "Location Name": "Ty Example",
-        "Location Telephone Number": "01234567890",
-        "Location Web Address": "www.example.org",
-        "Care homes beds": "42",
-        "Location Latest Overall Rating": "Requires improvement",
-        "Publication Date": "2025-06-20",
-        "Location Region": "South West",
-        "Location Local Authority": "Bristol, City of",
-        "Location Street Address": "1 Example Street",
-        "Location Address Line 2": "Redland",
-        "Location City": "Bristol",
-        "Location County": "",
-        "Location Postal Code": "bs1 9zz",
-        "Location Latitude": "51.454513",
-        "Location Longitude": "-2.587910",
-        "Provider ID": "1-9",
-        "Provider Name": "Example Care Ltd",
-        "Service type - Care home service with nursing": "Y",
-        "Service type - Care home service without nursing": "",
-        "Service user band - Dementia": "Y",
-        "Service user band - Younger Adults": "",
-        "Regulated activity - Accommodation for persons who require nursing or personal care": "Y",
-        "Location Primary Inspection Category": "Residential social care",
-        "Location Parliamentary Constituency": "Bristol Central",
-        "Brand Name": "-",
-    } | changes
-    return [row[heading] for heading in HEADINGS]
-
-
-def cell(value: str, kind: str = "string", repeat: int = 1) -> str:
-    stored = {"float": f' office:value="{value}"', "date": f' office:date-value="{value}"'}
-    repeated = f' table:number-columns-repeated="{repeat}"' if repeat > 1 else ""
-    shown = "shown differently" if kind != "string" else value
-    body = f"<text:p>{shown}</text:p>" if value else ""
-    return (
-        f'<table:table-cell office:value-type="{kind}"{stored.get(kind, "")}{repeated}>'
-        f"{body}</table:table-cell>"
-    )
-
-
-def write_ods(path, sheets: dict[str, list[str]]) -> None:
-    """A minimal .ods: `sheets` maps a sheet name to its rows, each a string of cell XML."""
-    tables = "".join(
-        f'<table:table table:name="{name}">'
-        + "".join(f"<table:table-row>{row}</table:table-row>" for row in rows)
-        + '<table:table-row table:number-rows-repeated="1048000"><table:table-cell '
-        'table:number-columns-repeated="16384"/></table:table-row></table:table>'
-        for name, rows in sheets.items()
-    )
-    content = (
-        '<?xml version="1.0" encoding="UTF-8"?><office:document-content '
-        'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
-        'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" '
-        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
-        f"<office:body><office:spreadsheet>{tables}</office:spreadsheet></office:body>"
-        "</office:document-content>"
-    )
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
-        archive.writestr("content.xml", content)
 
 
 def test_ods_reads_stored_values_repeats_and_spaces(tmp_path):

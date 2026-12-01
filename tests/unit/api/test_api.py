@@ -16,8 +16,8 @@ async def client(fake_store):
     app.state.agent = build_agent("test")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://api") as c:
-        # Asking the agent needs a member: sign in as the first demo member (tests/unit/test_auth.py
-        # covers sign-on itself).
+        # Asking the agent needs a member: sign in as the first demo member (test_auth.py covers
+        # sign-on itself).
         member = demo_members()[0]
         password = get_settings().auth_demo_password.get_secret_value()
         login = await c.post("/auth/login", json={"email": member.email, "password": password})

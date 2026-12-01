@@ -5,7 +5,7 @@ from pathlib import Path
 from app import typegen
 from app.docgen import documented_models
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 
 
 def test_the_mobile_types_are_current():
