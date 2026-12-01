@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 _spec = importlib.util.spec_from_file_location("new_entity", ROOT / "scripts/new_entity.py")
 new_entity = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(new_entity)

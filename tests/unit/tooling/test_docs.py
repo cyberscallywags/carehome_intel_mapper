@@ -11,7 +11,7 @@ from app.api.main import app
 from app.config import Settings
 from app.meta import load_meta
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 DOCS = ROOT / "docs"
 CONTENT = DOCS / "content"
 GENERATED = {

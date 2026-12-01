@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from pydantic.alias_generators import to_camel
+from support.cqc import LOCATION
 
 from app.carehomes.cqc_models import (
     CqcLocation,
@@ -14,139 +15,6 @@ from app.carehomes.cqc_models import (
     care_home_from,
     to_date,
 )
-from app.carehomes.mapview import render_map
-
-# A location in the shape of CQC's Syndication_Location_Id.json schema.
-LOCATION = {
-    "locationId": "1-101",
-    "providerId": "1-9",
-    "organisationType": "Location",
-    "type": "Social Care Org",
-    "name": "Ty Example",
-    "alsoKnownAs": "The Example",
-    "brandName": "BRAND Example Care",
-    "registrationStatus": "Registered",
-    "registrationDate": "2011-01-17",
-    "numberOfBeds": 42,
-    "website": "www.example.org",
-    "postalAddressLine1": "1 Example Street",
-    "postalAddressLine2": "Redland",
-    "postalAddressTownCity": "Bristol",
-    "region": "South West",
-    "postalCode": "bs1 9zz",
-    "onspdLatitude": 51.454513,
-    "onspdLongitude": -2.58791,
-    "careHome": "Y",
-    "mainPhoneNumber": "01234567890",
-    "constituency": "Bristol Central",
-    "localAuthority": "Bristol, City of",
-    "lastInspection": {"date": "2025-05-06"},
-    "lastReport": {"publicationDate": "2025-06-20"},
-    "regulatedActivities": [
-        {
-            "name": "Accommodation for persons who require nursing or personal care",
-            "code": "RA2",
-            "contacts": [
-                {
-                    "personTitle": "Ms",
-                    "personGivenName": "A",
-                    "personFamilyName": "Manager",
-                    "personRoles": ["Registered Manager"],
-                }
-            ],
-        }
-    ],
-    "gacServiceTypes": [{"name": "Nursing homes", "description": "Care home service with nursing"}],
-    "inspectionCategories": [
-        {"code": "S2", "name": "Community based adult social care services"},
-        {"code": "S1", "primary": "true", "name": "Residential social care"},
-    ],
-    "specialisms": [{"name": "Dementia"}, {"name": "Caring for adults over 65 yrs"}],
-    "currentRatings": {
-        "overall": {
-            "rating": "Requires improvement",
-            "reportDate": "2025-06-20",
-            "reportLinkId": "abc",
-            "keyQuestionRatings": [
-                {
-                    "name": "Safe",
-                    "rating": "Requires improvement",
-                    "reportDate": "2025-06-20",
-                    "reportLinkId": "abc",
-                },
-                {
-                    "name": "Effective",
-                    "rating": "Good",
-                    "reportDate": "2025-06-20",
-                    "reportLinkId": "abc",
-                },
-                {
-                    "name": "Caring",
-                    "rating": "Good",
-                    "reportDate": "2025-06-20",
-                    "reportLinkId": "abc",
-                },
-                {
-                    "name": "Responsive",
-                    "rating": "Good",
-                    "reportDate": "2025-06-20",
-                    "reportLinkId": "abc",
-                },
-                {
-                    "name": "Well-led",
-                    "rating": "Requires improvement",
-                    "reportDate": "2025-06-20",
-                    "reportLinkId": "abc",
-                },
-            ],
-        },
-        "reportDate": "2025-06-20",
-    },
-    "historicRatings": [
-        {
-            "reportLinkId": "old",
-            "reportDate": "2022-03-01",
-            "overall": {
-                "rating": "Good",
-                "keyQuestionRatings": [{"name": "Safe", "rating": "Good"}],
-            },
-        }
-    ],
-    "reports": [
-        {
-            "linkId": "abc",
-            "reportDate": "2025-06-20",
-            "reportUri": "/reports/abc",
-            "relatedDocuments": [
-                {"documentUri": "/reports/abc/1", "documentType": "Use of Resources"}
-            ],
-        }
-    ],
-    "assessment": [
-        {
-            "title": "Assessment",
-            "assessmentDate": "2025-05-06",
-            "assessmentPlanStatus": "Published",
-            "assessmentPlanPublishedDateTime": "2025-06-20T09:00:00Z",
-            "ratings": {
-                "asgRatings": [
-                    {
-                        "name": "Overall",
-                        "rating": "Requires improvement",
-                        "keyQuestionRatings": [
-                            {
-                                "name": "Safe",
-                                "rating": "Requires improvement",
-                                "percengtageScore": "58",
-                            }
-                        ],
-                    }
-                ]
-            },
-        }
-    ],
-    "somethingCqcAddsLater": {"ignored": True},
-}
 
 
 def test_location_reads_cqcs_shape():
@@ -332,13 +200,6 @@ def test_location_list_page():
     assert (page.total_pages, page.locations[0].location_id) == (2, "1-101")
 
 
-def test_map_popup_carries_the_key_question_ratings():
-    home = care_home_from(CqcLocation.model_validate(LOCATION))
-    html = render_map([home])
-    assert "[2, 1, 1, 1, 2]" in html  # Safe .. Well-led as rating numbers
-    assert "'Safe', 'Effective', 'Caring', 'Responsive', 'Well-led'" in html
-
-
 # ---------------------------------------------------------------- CQC's published schemas
 # src/app/carehomes/schemas holds CQC's JSON schemas for the syndication API, as published.
 
@@ -348,7 +209,7 @@ def test_map_popup_carries_the_key_question_ratings():
     [("Syndication_Location_Id.json", CqcLocation), ("Syndication_Provider_Id.json", CqcProvider)],
 )
 def test_the_models_read_every_property_cqc_schemas_name(schema, model):
-    path = Path(__file__).parents[2] / "src/app/carehomes/schemas" / schema
+    path = Path(__file__).parents[3] / "src/app/carehomes/schemas" / schema
     properties = set(json.loads(path.read_text())["properties"])
     read = {field.alias or to_camel(name) for name, field in model.model_fields.items()}
     assert properties - read == set(), f"{model.__name__} does not read these"

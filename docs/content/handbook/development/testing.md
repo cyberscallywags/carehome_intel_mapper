@@ -6,8 +6,8 @@ Every layer is tested, from pure functions to a real phone browser against the f
 |---|---|---|---|
 | Unit (Python) | `tests/unit` | nothing; a `FakeRepo` replaces Neo4j | `task test` |
 | Unit (mobile) | `mobile/**/*.spec.ts` | Docker | `task test_mobile` |
-| Docs (generator, navigation) | `tests/unit/test_docs.py` | nothing | `task test` |
-| Project metadata copies | `tests/unit/test_sync.py` | nothing | `task test` (fix with `task sync`) |
+| Docs (generator, navigation) | `tests/unit/tooling/test_docs.py` | nothing | `task test` |
+| Project metadata copies | `tests/unit/tooling/test_sync.py` | nothing | `task test` (fix with `task sync`) |
 | Docs (build) | `docs/` | nothing | `task docs` (strict; also runs in CI and the docs image) |
 | Integration | `tests/integration` | the running stack | `task test_int` |
 | Browser (e2e) | `tests/e2e` | the stack + Chromium, `uv sync --group e2e` | `task test_e2e` |
@@ -15,6 +15,23 @@ Every layer is tested, from pure functions to a real phone browser against the f
 
 `task verify` runs all of them in order and always tears the stack down, the same gate as CI.
 `task watch` re-runs the Python unit tests on every save.
+
+## Where a unit test goes
+
+`tests/unit` mirrors `src/app`, so the tests for a module sit where the module does:
+
+| Folder | Tests for |
+|---|---|
+| `tests/unit/carehomes` | `app.carehomes`: one file per module (`test_store.py`, `test_cqc_api.py`, `test_ingest.py`, ...) |
+| `tests/unit/api` | `app.api`: the API app and sign-on |
+| `tests/unit/ui` | `app.ui`: the web UI |
+| `tests/unit/domain` | `app.domain`: entities added with `task new_entity`, which writes the test here |
+| `tests/unit/tooling` | the docs and type generators, the brand copies, the hook scripts, the scaffolds |
+| `tests/unit` itself | modules directly under `app`: settings, the site content, the entry point |
+
+Sample records and stand-ins that several test files share live in `tests/support`
+(`from support.cqc import LOCATION, FakeCqc`), never in a test file: test files do not import
+each other. Fixtures go in the nearest `conftest.py`.
 
 ## What each layer proves
 

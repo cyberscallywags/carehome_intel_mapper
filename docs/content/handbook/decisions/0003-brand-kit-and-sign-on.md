@@ -57,7 +57,7 @@ sync does not cover:
 | Theme colours | `src/sgaffald/content/site.json` | Brand data mixed in with page content |
 | Home and about pages | `docs/content/index.md`, `about.md` | Organisation copy sits inside the template's docs tree |
 | Native app icon and splash | none | Needed before a Capacitor build reaches a store |
-| Tests | `tests/unit/test_docs.py` (`PROJECT_SLUG`), `tests/e2e/test_docs_site.py` (`h1#sgaffald`) | A renamed project must edit tests by hand |
+| Tests | `tests/unit/tooling/test_docs.py` (`PROJECT_SLUG`), `tests/e2e/test_docs_site.py` (`h1#sgaffald`) | A renamed project must edit tests by hand |
 
 `git grep -il scallywag` finds 25 files. About half are brand content and half are template
 mechanics. The aim is for that grep to hit only `brand/` and the example brand.
@@ -189,7 +189,7 @@ returns `theme`.
 - The web UI serves `/static/favicon.png` and `/static/mark.svg`. `html_landing()` already
   injects the theme CSS, and it also adds the favicon `<link>`. FastUI's `Navbar` title is text
   only, so the navbar logo is a small CSS addition on `.navbar-brand`, not a component change.
-- `tests/unit/test_docs.py` and `tests/e2e/test_docs_site.py` read the slug and name from
+- `tests/unit/tooling/test_docs.py` and `tests/e2e/test_docs_site.py` read the slug and name from
   `get_meta()`, so a renamed project needs no test edits.
 
 **Changes:**
@@ -283,7 +283,7 @@ mode run without Neo4j, which lowers the bar for first-time contributors.
 
 **Changes:**
 - Move the pages; update the `zensical.toml` nav and the toctrees in `manual.md` together
-  (`tests/unit/test_docs.py` checks they match); fix internal links.
+  (`tests/unit/tooling/test_docs.py` checks they match); fix internal links.
 - Move `reports/` into `handbook/decisions/`.
 - Add the placeholder substitution to `docgen` and the `include_handbook` switch to `sync`.
 - Write `brand-kit.md`, `sign-on.md`, `upgrade.md` and `from-scratch/`.

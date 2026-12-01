@@ -367,7 +367,7 @@ def project_metadata_page(root: Path) -> str:
             "\n## Generated copies\n\n"
             "The Python services and the Sphinx manual read `brand.toml` directly. These files "
             "cannot, so `uv run task sync` writes the values into them, and "
-            "`tests/unit/test_sync.py` fails if any is stale:\n\n",
+            "`tests/unit/tooling/test_sync.py` fails if any is stale:\n\n",
             copies,
         ]
     )

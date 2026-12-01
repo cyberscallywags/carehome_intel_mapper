@@ -36,7 +36,7 @@ as the Neo4j one to come, so the API runs before any database exists.
 |---|---|
 | Routes | `src/app/api/main.py`: `GET /health`; `src/app/carehomes/routes.py`: `GET /carehomes` |
 | Store | `MemoryCareHomeStore` in `src/app/carehomes/store.py` (the unit tests' `FakeStore` builds on it) |
-| Tests | `tests/unit/test_api.py`, driving the app in-process |
+| Tests | `tests/unit/api/test_api.py`, driving the app in-process |
 
 **Check:** `uv run task test`, then `STORAGE=memory uv run uvicorn app.api.main:app` and open
 <http://localhost:8000/docs>. `uv run task dev` runs this stage and the web UI together.
@@ -63,7 +63,7 @@ not code.
 |---|---|
 | Manifest | `GET /site` in `src/app/api/main.py`, `src/app/content/`, the `Site` models |
 | Frontend | `src/app/ui/main.py`, the `ui` service in compose |
-| Tests | `tests/unit/test_ui.py` (UI wired to the API in-process), `tests/unit/test_content.py` |
+| Tests | `tests/unit/ui/test_ui.py` (UI wired to the API in-process), `tests/unit/test_content.py` |
 
 **Check:** `uv run task up`, then <http://localhost:8080>.
 
@@ -77,7 +77,7 @@ one dependency that every write asks for.
 | Models | `Member`, `LoginIn`, `Session`, `AuthInfo` in `src/app/models.py` |
 | API | `src/app/api/auth.py`: `POST /auth/login`, `GET /auth/me`, `CurrentMember` |
 | Members | `brand/content/users.json` |
-| Tests | `tests/unit/test_auth.py` |
+| Tests | `tests/unit/api/test_auth.py` |
 
 **Check:** `uv run task test`; then, with `AUTH_MODE=mock`, `POST /ask` without a token
 returns 401. See [Sign-on](sign-on.md).
@@ -103,7 +103,7 @@ An operator portal that reads Neo4j directly, and a Pydantic AI agent with its t
 |---|---|
 | Admin | `src/app/admin/main.py`, the `admin` service |
 | Agent | `src/app/agent.py`, `POST /ask`; `LLM_MODEL=test` uses the offline `TestModel` |
-| Tests | `tests/e2e/test_browser.py` (admin), `tests/unit/test_api.py` (`/ask`) |
+| Tests | `tests/e2e/test_browser.py` (admin), `tests/unit/api/test_api.py` (`/ask`) |
 
 **Check:** <http://localhost:8501> after `task up`.
 
@@ -116,7 +116,7 @@ Reference pages generated from the code, and one set of Markdown pages built by 
 | Generator | `src/app/docgen.py`: HTTP API, models, configuration, tasks, metadata |
 | Sites | `docs/zensical.toml` (portal), `docs/sphinx/conf.py` (manual), `docs/content/` |
 | Image | `docker/docs.Dockerfile`; both builds are strict, so a broken link fails the image |
-| Tests | `tests/unit/test_docs.py`, `tests/e2e/test_docs_site.py` |
+| Tests | `tests/unit/tooling/test_docs.py`, `tests/e2e/test_docs_site.py` |
 
 **Check:** `uv run task docs_serve`, then <http://localhost:8200>.
 
@@ -144,7 +144,7 @@ cannot read it.
 | Brand | `brand/`: `brand.toml`, `content/site.json`, `images/`, `docs/` |
 | Sync | `scripts/sync_meta.py`, the `sync-meta` pre-commit hook |
 | Example | `examples/brands/neutral/` |
-| Tests | `tests/unit/test_sync.py`: copies are current, a swap re-brands everything |
+| Tests | `tests/unit/tooling/test_sync.py`: copies are current, a swap re-brands everything |
 
 **Check:** `uv run python scripts/sync_meta.py --check --brand examples/brands/neutral` lists
 every file the neutral brand would change. See [Brand kit](brand-kit.md).
