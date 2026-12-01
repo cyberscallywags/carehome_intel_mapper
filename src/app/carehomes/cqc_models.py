@@ -1,6 +1,7 @@
 """CQC's own record shapes, as Pydantic models: one location and one provider exactly as the
 syndication API returns them (CQC's `Syndication_Location_Id.json` and
-`Syndication_Provider_Id.json` schemas), and the paged lists of ids.
+`Syndication_Provider_Id.json` schemas, kept for reference in `schemas/`), and the paged lists
+of ids.
 
 They are read models for someone else's data, so they are forgiving: every field is optional,
 unknown fields are kept out of the way rather than rejected, and a date CQC has written oddly
@@ -399,7 +400,9 @@ class ProviderPage(Page):
     providers: list[ProviderSummary] = []
 
 
-def key_question_ratings(ratings: list[KeyQuestionRating]) -> dict[str, Rating]:
+def key_question_ratings(
+    ratings: list[KeyQuestionRating] | list[AssessedKeyQuestion],
+) -> dict[str, Rating]:
     """`{"rating_safe": "Good", ...}` for the key questions CQC has rated."""
     found = {q.name.strip().lower(): to_rating(q.rating) for q in ratings}
     return {
@@ -407,6 +410,24 @@ def key_question_ratings(ratings: list[KeyQuestionRating]) -> dict[str, Rating]:
         for question in KEY_QUESTIONS
         if question.lower() in found
     }
+
+
+def assessed_rating(
+    location: CqcLocation,
+) -> tuple[AssessmentServiceGroupRating, date | None] | None:
+    """The latest current rating given under the single assessment framework, with the date
+    it was published, or None when there is none. CQC puts these under `assessment`, not
+    `currentRatings`, so a home assessed since 2024 can have no `currentRatings` at all."""
+    found = [
+        (group, assessment.assessment_plan_published_date_time)
+        for assessment in location.assessment
+        for group in (assessment.ratings.asg_ratings if assessment.ratings else [])
+        if (group.status or "").lower() == "current" and to_rating(group.rating) != "Not rated"
+    ]
+    if not found:
+        return None
+    group, published = max(found, key=lambda pair: pair[0].assessment_date or date.min)
+    return group, published.date() if published else None
 
 
 def care_home_from(location: CqcLocation, provider_name: str = "") -> CareHome | None:
@@ -419,6 +440,19 @@ def care_home_from(location: CqcLocation, provider_name: str = "") -> CareHome |
     overall = (location.current_ratings.overall if location.current_ratings else None) or (
         OverallRating()
     )
+    rating, published = to_rating(overall.rating), overall.report_date
+    questions = key_question_ratings(overall.key_question_ratings)
+    inspected = location.last_inspection.date if location.last_inspection else None
+    # A newer-framework assessment replaces the older rating when it is the later of the two.
+    if (assessed := assessed_rating(location)) is not None:
+        group, assessed_published = assessed
+        newer = (group.assessment_date or date.min) >= (published or date.min)
+        if rating == "Not rated" or newer:
+            rating = to_rating(group.rating)
+            published = assessed_published or group.assessment_date
+            questions = key_question_ratings(group.key_question_ratings)
+            if group.assessment_date and (inspected is None or group.assessment_date > inspected):
+                inspected = group.assessment_date
     primary = next(
         (c for c in location.inspection_categories if (c.primary or "").lower() == "true"),
         next(iter(location.inspection_categories), None),
@@ -438,10 +472,10 @@ def care_home_from(location: CqcLocation, provider_name: str = "") -> CareHome |
         constituency=location.constituency or "",
         latitude=location.onspd_latitude,
         longitude=location.onspd_longitude,
-        rating=to_rating(overall.rating),
-        rating_published=overall.report_date,
-        **key_question_ratings(overall.key_question_ratings),
-        last_inspected=location.last_inspection.date if location.last_inspection else None,
+        rating=rating,
+        rating_published=published,
+        **questions,
+        last_inspected=inspected,
         registered=location.registration_date,
         beds=location.number_of_beds,
         inspection_category=primary.name if primary else "",

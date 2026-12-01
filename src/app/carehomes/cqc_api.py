@@ -9,10 +9,12 @@ spreadsheet (app.carehomes.directory) is the quicker route for everything at onc
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
+from pydantic import ValidationError
 
 from app.carehomes.cqc_models import (
     CqcLocation,
@@ -21,6 +23,8 @@ from app.carehomes.cqc_models import (
     care_home_from,
 )
 from app.models import CareHome
+
+log = logging.getLogger(__name__)
 
 KEY_HEADER = "Ocp-Apim-Subscription-Key"
 PAGE_SIZE = 1000
@@ -62,7 +66,7 @@ class CqcApi:
         """GET one resource, waiting and retrying when the API asks us to slow down."""
         for attempt in range(RETRIES):
             resp = await self.client.get(path, params={**self.params, **params})
-            if resp.status_code in {429, 502, 503, 504} and attempt < RETRIES - 1:
+            if resp.status_code in {429, 500, 502, 503, 504} and attempt < RETRIES - 1:
                 wait = resp.headers.get("Retry-After", "")
                 await self.sleep(float(wait) if wait.isdigit() else 2.0**attempt)
                 continue
@@ -87,6 +91,15 @@ class CqcApi:
                 yield location.location_id
             page += 1
 
+    async def check(self) -> tuple[int, CqcLocation | None]:
+        """Two requests that prove the connection: how many care homes CQC lists, and the
+        full record of the first of them (None when the list is empty)."""
+        data = await self.get("/locations", careHome="Y", page=1, perPage=1)
+        listing = LocationPage.model_validate(data)
+        if not listing.locations:
+            return listing.total, None
+        return listing.total, await self.location(listing.locations[0].location_id)
+
     async def location(self, location_id: str) -> CqcLocation:
         return CqcLocation.model_validate(await self.get(f"/locations/{location_id}"))
 
@@ -101,7 +114,9 @@ class CqcApi:
     ) -> list[CareHome]:
         """Every registered care home with coordinates: one request each, `concurrency` at a
         time, then (unless `provider_names` is off) one per provider for the name of who runs
-        each home, which the location record does not carry."""
+        each home, which the location record does not carry. A record CQC still fails to
+        serve after the retries, or serves in a shape we cannot read, is left out with a
+        warning: one bad record must not cost the other thirty thousand."""
         gate = asyncio.Semaphore(concurrency)
 
         async def each(stage: str, ids: list[str], fetch: Callable[[str], Any]) -> list[Any]:
@@ -110,19 +125,27 @@ class CqcApi:
             async def one(item: str) -> Any:
                 nonlocal done
                 async with gate:
-                    result = await fetch(item)
+                    try:
+                        result = await fetch(item)
+                    except (httpx.HTTPStatusError, httpx.TransportError, ValidationError) as exc:
+                        log.warning("left out %s: %s", item, str(exc).splitlines()[0])
+                        result = None
                 done += 1
                 if progress and (done % 250 == 0 or done == len(ids)):
                     progress(stage, done, len(ids))
                 return result
 
-            return await asyncio.gather(*(one(item) for item in ids))
+            results = await asyncio.gather(*(one(item) for item in ids))
+            return [result for result in results if result is not None]
 
         ids = [location_id async for location_id in self.care_home_ids()]
         locations = await each("care homes", ids, self.location)
         names: dict[str, str] = {}
         if provider_names:
-            wanted = sorted({loc.provider_id for loc in locations if loc.provider_id})
+            # Only for the locations that will be kept: about half the list has left the register.
+            wanted = sorted(
+                {loc.provider_id for loc in locations if loc.provider_id and care_home_from(loc)}
+            )
             providers = await each("providers", wanted, self.provider)
             names = {p.provider_id: p.name for p in providers}
         homes = (care_home_from(loc, names.get(loc.provider_id, "")) for loc in locations)

@@ -18,10 +18,18 @@ homes, marked as such.
 uv run task ingest data/2_November_2026_HSCA_Active_Locations.ods   # a spreadsheet you downloaded
 uv run task ingest --download                                       # fetch this month's from CQC
 CQC_API_KEY=... uv run task ingest --api                            # CQC's API instead
+CQC_API_KEY=... uv run task ingest --check                          # test the API connection only
 ```
 
 In Docker the `api` service reads `./data` (mounted at `/data`), so run the ingest on the
 host and then `docker compose restart api`.
+
+With `CQC_API_KEY` set and no snapshot, the API does the `--api` read itself when it starts:
+`uv run task up` builds the stack, the API comes up at once with the sample, reads CQC's API
+in the background (one request per home, so allow a good while; `uv run task logs` shows the
+progress) and then fills the store, and so the map, with the real homes. It does this only
+while the store holds nothing real, so later starts reuse what Neo4j already has; to refresh,
+run `uv run task ingest --api` and restart the API.
 
 ### From the spreadsheet
 
@@ -50,6 +58,10 @@ date.
 2. Request a subscription key; it is then on your profile page.
 3. Set it as `CQC_API_KEY`. It is sent on every request as the
    `Ocp-Apim-Subscription-Key` header; without a valid key the API answers 401.
+4. Run `uv run task ingest --check` to test the connection before a full import.
+
+[Connecting to the CQC API](cqc-api-connection.md) has the full checklist and what to do when
+the test fails.
 
 `--api` lists the care homes (`GET /locations?careHome=Y`), then reads each one
 (`GET /locations/{id}`) and each provider's name (`GET /providers/{id}`), eight requests at a
@@ -68,7 +80,9 @@ CQC has given you one.
 ## The models
 
 `src/app/carehomes/cqc_models.py` holds CQC's own shapes, written from the JSON schemas CQC
-publishes with its API guide: `CqcLocation` and `CqcProvider`, with their ratings (current and
+publishes with its API guide (kept for reference, unchanged, in `src/app/carehomes/schemas/`:
+`Syndication_Location_Id.json` and `Syndication_Provider_Id.json`; a unit test checks the models
+still read every property the schemas name): `CqcLocation` and `CqcProvider`, with their ratings (current and
 historic, overall, per service and per key question), reports, regulated activities,
 inspection categories, specialisms and single-assessment-framework assessments. They are
 forgiving on purpose: nothing is required, unknown fields are ignored and an unreadable date

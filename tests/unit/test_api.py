@@ -81,11 +81,14 @@ async def test_site_carries_the_docs_url_from_settings(client, monkeypatch):
     assert (await client.get("/site")).json()["docs_url"] is None
 
 
-def test_memory_storage_runs_the_whole_api_without_neo4j(monkeypatch):
+def test_memory_storage_runs_the_whole_api_without_neo4j(monkeypatch, tmp_path):
     # TestClient runs the lifespan, which would connect to Neo4j with STORAGE=neo4j.
     from fastapi.testclient import TestClient
 
     monkeypatch.setattr(get_settings(), "storage", "memory")
+    # Not the developer's own data/carehomes.json, and no background read of CQC's API.
+    monkeypatch.setattr(get_settings(), "carehomes_file", tmp_path / "carehomes.json")
+    monkeypatch.setattr(get_settings(), "cqc_api_key", None)
     with TestClient(app) as c:
         assert c.get("/health").json() == {
             "status": "ok",

@@ -121,7 +121,8 @@ class Settings(BaseSettings):
         None,
         description=(
             "Subscription key from the CQC API portal, sent as `Ocp-Apim-Subscription-Key`. "
-            "Only `task ingest --api` needs it."
+            "Needed by `task ingest --api` and the live record; with it set and no snapshot, "
+            "the API reads CQC's API itself when it starts."
         ),
     )
     cqc_partner_code: str = Field(
